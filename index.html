@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Historical U.S. Tornado Wheel (1950–2026)</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: system-ui, sans-serif; background: #0f172a; color: #f8fafc; display: flex; justify-content: center; padding: 20px 12px; }
+    .wrap { max-width: 880px; width: 100%; display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+    @media (max-width: 740px) { .wrap { grid-template-columns: 1fr; } }
+    .card { background: #1e293b; border: 1px solid #334155; border-radius: 14px; padding: 18px; }
+    h1 { font-size: 1.25rem; margin: 0 0 4px; }
+    .sub { color: #94a3b8; font-size: 0.85rem; margin: 0 0 14px; }
+    .wheel-box { position: relative; max-width: 310px; margin: 0 auto 14px; aspect-ratio: 1; }
+    canvas { width: 100%; height: 100%; display: block; }
+    .ptr { position: absolute; top: -8px; left: 50%; transform: translateX(-50%); border-left: 12px solid transparent; border-right: 12px solid transparent; border-top: 22px solid #fff; z-index: 2; }
+    .row { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; align-items: center; margin-bottom: 10px; }
+    button, select, input { font-size: 0.9rem; border-radius: 8px; border: 1px solid #334155; padding: 8px 12px; background: #0f172a; color: #f8fafc; }
+    button { cursor: pointer; font-weight: 600; }
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
+    .blue { background: #2563eb; border-color: #3b82f6; }
+    .red { background: #dc2626; border-color: #ef4444; }
+    .box { background: #0f172a; border: 1px solid #334155; border-radius: 10px; padding: 12px; }
+    .banner { text-align: center; font-weight: 700; font-size: 1.05rem; margin-bottom: 12px; min-height: 46px; display: flex; align-items: center; justify-content: center; }
+    .badge { display: inline-block; padding: 2px 9px; border-radius: 99px; font-weight: 700; font-size: 0.82rem; margin: 0 6px; }
+    table { width: 100%; border-collapse: collapse; font-size: 0.88rem; }
+    th, td { text-align: left; padding: 8px 6px; border-bottom: 1px solid #334155; }
+    th { color: #94a3b8; }
+    .num { text-align: right; font-variant-numeric: tabular-nums; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="card">
+      <h1>Historical U.S. Tornado Wheel</h1>
+      <p class="sub">1950–2026 NOAA/SPC weights &amp; Tornado Archive colors</p>
+      <div class="wheel-box"><div class="ptr"></div><canvas id="wheel" width="460" height="460"></canvas></div>
+      <div class="box banner" id="banner">Click "Spin Wheel" to start</div>
+      <div class="row">
+        <button class="blue" id="spinBtn">Spin Wheel</button>
+        <button id="muteBtn">Sound: ON</button>
+        <button id="resetBtn">Reset</button>
+      </div>
+      <div class="box">
+        <div style="font-size:0.82rem;color:#94a3b8;margin-bottom:6px;">Fast Auto-Spin Until Target (~5s)</div>
+        <div class="row" style="justify-content:flex-start;margin:0;">
+          <span>Until</span>
+          <input type="number" id="goalNum" value="10" min="1" max="100000" style="width:82px;" />
+          <select id="goalIdx">
+            <option value="0">F0 / EF0</option><option value="1">F1 / EF1</option><option value="2">F2 / EF2</option>
+            <option value="3">F3 / EF3</option><option value="4" selected>F4 / EF4</option><option value="5">F5 / EF5</option>
+          </select>
+          <button class="blue" id="autoBtn">Start</button>
+          <button class="red" id="stopBtn" disabled>Stop</button>
+        </div>
+        <div id="status" style="font-size:0.8rem;color:#94a3b8;margin-top:6px;"></div>
+      </div>
+    </div>
+    <div class="card">
+      <h1>Simulation Results</h1>
+      <p class="sub">Total Spins: <strong id="total" style="color:#fff;">0</strong></p>
+      <table>
+        <thead><tr><th>Rating</th><th class="num">Hist %</th><th class="num">Hits</th><th class="num">Sim %</th></tr></thead>
+        <tbody id="tbody"></tbody>
+      </table>
+      <div style="margin:14px 0 6px;font-size:0.82rem;color:#94a3b8;">Test Rating Audio:</div>
+      <div class="row" id="testBar" style="justify-content:flex-start;"></div>
+    </div>
+  </div>
+  <script>
+    const R = [
+      { l: "F0 / EF0", w: 46.0, c: "#60a5fa", t: "#0f172a" },
+      { l: "F1 / EF1", w: 34.6, c: "#1d4ed8", t: "#ffffff" },
+      { l: "F2 / EF2", w: 14.5, c: "#facc15", t: "#0f172a" },
+      { l: "F3 / EF3", w: 3.8,  c: "#f97316", t: "#0f172a" },
+      { l: "F4 / EF4", w: 0.9,  c: "#dc2626", t: "#ffffff" },
+      { l: "F5 / EF5", w: 0.08, c: "#9333ea", t: "#ffffff" }
+    ];
+    const W = R.reduce((a, b) => a + b.w, 0), cnt =;
+    let tot = 0, ang = 0, spin = false, auto = false, mute = false, lastSnd = 0, actx = null;
+    const $ = id => document.getElementById(id);
+    function audio() { if (!actx) actx = new (window.AudioContext || window.webkitAudioContext)(); if (actx.state === "suspended") actx.resume(); return actx; }
+    function beep(i, force = false) {
+      if (mute || (!force && performance.now() - lastSnd < 45)) return;
+      lastSnd = performance.now();
+      const c = audio(), t = c.currentTime, g = c.createGain();
+      g.connect(c.destination);
+      if (i <= 3) {
+        const o = c.createOscillator(); o.type = "sine";
+        o.frequency.setValueAtTime([1175, 880, 659, 494][i], t);
+        g.gain.setValueAtTime(0.28, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.45);
+        o.connect(g); o.start(t); o.stop(t + 0.46);
+      } else if (i === 4) {
+        const o = c.createOscillator(); o.type = "triangle";
+        o.frequency.setValueAtTime(150, t); o.frequency.exponentialRampToValueAtTime(42, t + 0.55);
+        g.gain.setValueAtTime(0.65, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.6);
+        o.connect(g); o.start(t); o.stop(t + 0.62);
+      } else {
+        const o1 = c.createOscillator(), o2 = c.createOscillator();
+        o1.type = "sine"; o1.frequency.setValueAtTime(95, t); o1.frequency.exponentialRampToValueAtTime(24, t + 1.25);
+        o2.type = "sawtooth"; o2.frequency.setValueAtTime(75, t); o2.frequency.exponentialRampToValueAtTime(28, t + 0.7);
+        g.gain.setValueAtTime(0.85, t); g.gain.exponentialRampToValueAtTime(0.001, t + 1.3);
+        o1.connect(g); o2.connect(g); o1.start(t); o2.start(t); o1.stop(t + 1.32); o2.stop(t + 0.75);
+      }
+    }
+    const cv = $("wheel"), cx = cv.getContext("2d");
+    function draw(rot) {
+      const m = cv.width / 2, rad = m - 8; cx.clearRect(0, 0, cv.width, cv.height);
+      let s = rot - Math.PI / 2;
+      R.forEach(r => {
+        const a = (r.w / W) * Math.PI * 2;
+        cx.beginPath(); cx.moveTo(m, m); cx.arc(m, m, rad, s, s + a); cx.closePath();
+        cx.fillStyle = r.c; cx.fill(); cx.lineWidth = 1.5; cx.strokeStyle = "#0f172a"; cx.stroke();
+        if (r.w >= 3.5) { cx.save(); cx.translate(m, m); cx.rotate(s + a / 2); cx.fillStyle = r.t; cx.font = "bold 16px sans-serif"; cx.textAlign = "right"; cx.fillText(r.l, rad - 18, 5); cx.restore(); }
+        s += a;
+      });
+    }
+    function pick() { let x = Math.random() * W; for (let i = 0; i < R.length; i++) { if (x < R[i].w) return i; x -= R[i].w; } return 0; }
+    function targetAng(i) { let a = 0; for (let k = 0; k < i; k++) a += R[k].w; return (1 - (a + R[i].w * (0.2 + Math.random() * 0.6)) / W) * Math.PI * 2; }
+    function render(last = null) {
+      $("total").textContent = tot.toLocaleString();
+      $("tbody").innerHTML = R.map((r, i) => `<tr><td><span class="badge" style="background:${r.c};color:${r.t}">${r.l}</span></td><td class="num">${r.w}%</td><td class="num">${cnt[i].toLocaleString()}</td><td class="num">${tot ? ((cnt[i]/tot)*100).toFixed(2) : "0.00"}%</td></tr>`).join("");
+      if (last !== null) $("banner").innerHTML = `Landed on: <span class="badge" style="background:${R[last].c};color:${R[last].t}">${R[last].l}</span>`;
+    }
+    $("spinBtn").onclick = () => {
+      if (spin || auto) return; audio(); spin = true;
+      const ch = pick(), s0 = ang % (Math.PI * 2), e0 = Math.PI * 12 + targetAng(ch), t0 = performance.now();
+      const go = now => {
+        const p = Math.min((now - t0) / 2200, 1);
+        ang = s0 + (e0 - s0) * (1 - Math.pow(1 - p, 4)); draw(ang);
+        if (p < 1) requestAnimationFrame(go);
+        else { spin = false; cnt[ch]++; tot++; beep(ch, true); render(ch); }
+      };
+      requestAnimationFrame(go);
+    };
+    $("autoBtn").onclick = () => {
+      if (spin || auto) return; audio();
+      const idx = +$("goalIdx").value, goal = Math.max(1, +$("goalNum").value || 1);
+      auto = true; $("autoBtn").disabled = $("spinBtn").disabled = true; $("stopBtn").disabled = false;
+      let hits = 0; const batch = Math.max(1, Math.ceil((goal / (R[idx].w / W)) / 280)), t0 = performance.now();
+      const step = () => {
+        if (!auto) return; let last = 0;
+        for (let i = 0; i < batch; i++) { last = pick(); cnt[last]++; tot++; if (last === idx && ++hits >= goal) break; }
+        ang = targetAng(last); draw(ang); render(last);
+        if (hits >= goal) { beep(idx, true); end(`Done! ${hits.toLocaleString()} ${R[idx].l} hits in ${((performance.now()-t0)/1000).toFixed(2)}s.`); }
+        else { if (last >= 4) beep(last); $("status").textContent = `${hits.toLocaleString()} / ${goal.toLocaleString()} ${R[idx].l} hits...`; requestAnimationFrame(step); }
+      };
+      requestAnimationFrame(step);
+    };
+    function end(m) { auto = false; $("autoBtn").disabled = $("spinBtn").disabled = false; $("stopBtn").disabled = true; $("status").textContent = m; }
+    $("stopBtn").onclick = () => end("Stopped.");
+    $("muteBtn").onclick = e => { mute = !mute; e.target.textContent = mute ? "Sound: OFF" : "Sound: ON"; };
+    $("resetBtn").onclick = () => { if (!spin && !auto) { cnt.fill(0); tot = 0; $("banner").textContent = 'Click "Spin Wheel" to start'; $("status").textContent = ""; render(); } };
+    R.forEach((r, i) => { const b = document.createElement("button"); b.textContent = r.l; b.style.cssText = `background:${r.c};color:${r.t};padding:5px 9px;font-size:0.8rem;`; b.onclick = () => beep(i, true); $("testBar").appendChild(b); });
+    draw(0); render();
+  </script>
+</body>
+</html>
