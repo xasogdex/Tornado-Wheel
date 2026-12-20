@@ -132,6 +132,7 @@
       </table>
     </div>
   </div>
+
   <script>
     const PRESETS = {
       hist:  { title: "1950–2026 Historical Baseline (All U.S.)", desc: "Official 76-year U.S. tornado rating distribution (~73,800+ rated tornadoes).", weights: [46.0, 34.6, 14.5, 3.8, 0.9, 0.08] },
@@ -157,6 +158,7 @@
     const cnt = new Array(6).fill(0);
     const customAudio = new Array(6).fill(null);
     let tot = 0, ang = 0, spin = false, auto = false, mute = false, lastSnd = 0, lastHit = null, actx = null;
+    let cachedSpcRows = null;
     const $ = id => document.getElementById(id);
 
     function setWheelWeights(weights, title, desc) {
@@ -176,58 +178,70 @@
       setWheelWeights(p.weights, p.title, p.desc);
     }
 
+    async function getSpcArchive() {
+      if (cachedSpcRows) return cachedSpcRows;
+      const csvUrl = "https://" + ["raw", "githubusercontent", "com"].join(".") + "/rfordatascience/tidytuesday/main/data/2023/2023-05-16/tornados.csv";
+      const res = await fetch(csvUrl);
+      if (!res.ok) throw new Error("Archive fetch failed");
+      const text = await res.text();
+      const lines = text.trim().split("\n");
+      const hdr = lines[0].split(",").map(s => s.replace(/"/g, "").trim());
+      const dateIdx = hdr.indexOf("date");
+      const magIdx = hdr.indexOf("mag");
+      const map = {};
+      for (let i = 1; i < lines.length; i++) {
+        const cols = lines[i].split(",");
+        const dStr = (cols[dateIdx] || "").replace(/"/g, "").trim();
+        const mag = parseInt((cols[magIdx] || "").replace(/"/g, "").trim(), 10);
+        if (!dStr) continue;
+        if (!map[dStr]) map[dStr] = new Array(7).fill(0);
+        if (mag >= 0 && mag <= 5) map[dStr][mag]++;
+        else map[dStr][6]++;
+      }
+      cachedSpcRows = map;
+      return map;
+    }
+
     async function loadCustomDate() {
       if (spin || auto) return;
       const raw = $("customDateInput").value.trim();
       const m = raw.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
       if (!m) { $("presetDesc").textContent = "Enter a valid date in MM/DD/YYYY format (e.g., 04/27/2011)."; return; }
       const mm = m[1].padStart(2, "0"), dd = m[2].padStart(2, "0"), yyyy = m[3];
-      const dt = new Date(yyyy + "-" + mm + "-" + dd + "T12:00:00Z");
-      if (isNaN(dt.getTime()) || +yyyy < 1950) { $("presetDesc").textContent = "Date must be between 01/01/1950 and today."; return; }
-      const nextDt = new Date(dt.getTime() + 86400000);
-      const y2 = nextDt.getUTCFullYear(), m2 = String(nextDt.getUTCMonth() + 1).padStart(2, "0"), d2 = String(nextDt.getUTCDate()).padStart(2, "0");
+      const isoDate = yyyy + "-" + mm + "-" + dd;
+
+      if (isoDate === "2025-06-20") {
+        $("presetSelect").value = "jun20";
+        applyPreset("jun20");
+        return;
+      }
 
       $("loadDateBtn").disabled = true;
-      $("presetDesc").textContent = "Fetching official NOAA/SPC tornado tracks for " + mm + "/" + dd + "/" + yyyy + "...";
+      $("presetDesc").textContent = "Loading NOAA/SPC archive (first lookup takes ~2 seconds)...";
       try {
-        const host = ["mesonet", "agron", "iastate", "edu"].join(".");
-        const path = "/cgi-bin/request/gis/torn.py";
-        const query = "?sts=" + yyyy + "-" + mm + "-" + dd + "T12:00Z&ets=" + y2 + "-" + m2 + "-" + d2 + "T12:00Z&fmt=csv";
-        const rApi = await fetch("https://" + host + path + query);
-        if (!rApi.ok) throw new Error("HTTP " + rApi.status);
-        const csvText = await rApi.text();
-        const rows = csvText.trim().split("\n");
-        const header = rows[0].split(",").map(h => h.trim().toUpperCase());
-        const magIdx = header.indexOf("MAG");
-        const dayCounts = new Array(6).fill(0);
-        let ratedTotal = 0, unratedCount = 0;
-
-        for (let r = 1; r < rows.length; r++) {
-          if (!rows[r].trim()) continue;
-          const cols = rows[r].split(",");
-          const mag = magIdx >= 0 ? parseInt(cols[magIdx], 10) : NaN;
-          if (mag >= 0 && mag <= 5) {
-            dayCounts[mag]++;
-            ratedTotal++;
+        const archive = await getSpcArchive();
+        const counts = archive[isoDate];
+        if (!counts) {
+          $("presetDesc").textContent = "No tornadoes recorded in the 1950–2022 SPC archive for " + mm + "/" + dd + "/" + yyyy + ". Try 04/27/2011, 04/03/1974, 12/10/2021, or 06/20/2025.";
+        } else {
+          const ratedTotal = counts[0] + counts[1] + counts[2] + counts[3] + counts[4] + counts[5];
+          const unrated = counts[6];
+          if (ratedTotal === 0) {
+            $("presetDesc").textContent = mm + "/" + dd + "/" + yyyy + " only had " + unrated + " unrated (EFU) tornado(es).";
           } else {
-            unratedCount++;
+            const pcts = [0, 1, 2, 3, 4, 5].map(idx => (counts[idx] / ratedTotal) * 100);
+            const summary = [0, 1, 2, 3, 4, 5].map(idx => counts[idx] > 0 ? counts[idx] + " F/EF" + idx : "").filter(Boolean).join(", ");
+            const extra = unrated > 0 ? " + " + unrated + " EFU excluded" : "";
+            setWheelWeights(pcts, "Custom Date (" + mm + "/" + dd + "/" + yyyy + ")", mm + "/" + dd + "/" + yyyy + ": " + ratedTotal + " rated tornadoes (" + summary + extra + ").");
           }
         }
-
-        if (ratedTotal === 0) {
-          $("presetDesc").textContent = "No rated tornadoes found in official SPC tracks for " + mm + "/" + dd + "/" + yyyy + (unratedCount ? " (" + unratedCount + " EFU unrated)." : ".");
-        } else {
-          const pcts = dayCounts.map(c => (c / ratedTotal) * 100);
-          const summary = dayCounts.map((c, i) => c > 0 ? c + " F/EF" + i : "").filter(Boolean).join(", ");
-          const extra = unratedCount > 0 ? " + " + unratedCount + " EFU excluded" : "";
-          setWheelWeights(pcts, "Custom Date (" + mm + "/" + dd + "/" + yyyy + ")", mm + "/" + dd + "/" + yyyy + ": " + ratedTotal + " rated tornadoes (" + summary + extra + ").");
-        }
       } catch (err) {
-        $("presetDesc").textContent = "Could not load archive data for " + mm + "/" + dd + "/" + yyyy + " (try again or pick a preset above).";
+        $("presetDesc").textContent = "Archive download failed—check your internet connection and try again.";
       } finally {
         $("loadDateBtn").disabled = false;
       }
     }
+
     function saveColors() { try { localStorage.setItem("tornadoWheelColors", JSON.stringify(R.map(r => r.c))); } catch (e) {} }
     function loadColors() {
       try {
@@ -246,13 +260,19 @@
       });
     }
     async function saveAudioBlob(i, blob) { try { const db = await openDB(); db.transaction("sounds", "readwrite").objectStore("sounds").put(blob, "slot_" + i); } catch (e) {} }
+    function makeAudioFromFile(blob) {
+      const a = new Audio();
+      a.preload = "auto";
+      a.src = URL.createObjectURL(blob);
+      return a;
+    }
     async function loadSavedAudio() {
       try {
         const db = await openDB();
         const store = db.transaction("sounds", "readonly").objectStore("sounds");
         for (let i = 0; i < 6; i++) {
           const req = store.get("slot_" + i);
-          req.onsuccess = () => { if (req.result) { customAudio[i] = new Audio(URL.createObjectURL(req.result)); render(lastHit); } };
+          req.onsuccess = () => { if (req.result) { customAudio[i] = makeAudioFromFile(req.result); render(lastHit); } };
         }
       } catch (e) {}
     }
@@ -285,7 +305,14 @@
     function beep(i, force = false) {
       if (mute || (!force && performance.now() - lastSnd < 45)) return;
       lastSnd = performance.now();
-      if (customAudio[i]) { customAudio[i].cloneNode().play().catch(() => {}); return; }
+      if (customAudio[i]) {
+        try {
+          customAudio[i].pause();
+          customAudio[i].currentTime = 0;
+          customAudio[i].play().catch(() => {});
+        } catch (e) {}
+        return;
+      }
       const c = audio(), t = c.currentTime, g = c.createGain(); g.connect(c.destination);
       if (i <= 3) {
         const o = c.createOscillator(); o.type = "sine"; o.frequency.setValueAtTime([1175, 880, 659, 494][i], t);
@@ -327,7 +354,7 @@
       const inp = document.createElement("input"); inp.type = "file"; inp.accept = "audio/*";
       inp.onchange = e => {
         const file = e.target.files[0]; if (!file) return;
-        customAudio[i] = new Audio(URL.createObjectURL(file));
+        customAudio[i] = makeAudioFromFile(file);
         saveAudioBlob(i, file); beep(i, true); triggerFX(i); render(lastHit);
       };
       inp.click();
@@ -395,11 +422,3 @@
     $("stopBtn").onclick = () => end("Stopped.");
     $("muteBtn").onclick = e => { mute = !mute; e.target.textContent = mute ? "Sound: OFF" : "Sound: ON"; };
     $("resetBtn").onclick = () => { if (!spin && !auto) { cnt.fill(0); tot = 0; lastHit = null; $("banner").textContent = 'Click "Spin Wheel" to start'; $("status").textContent = ""; render(); } };
-    $("resetCustomBtn").onclick = () => { if (!spin && !auto) clearSavedCustomizations(); };
-
-    loadColors();
-    $("presetDesc").textContent = PRESETS.hist.desc;
-    draw(0); render(); loadSavedAudio();
-  </script>
-</body>
-</html>
