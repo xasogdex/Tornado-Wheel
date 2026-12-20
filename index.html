@@ -188,29 +188,42 @@
       const y2 = nextDt.getUTCFullYear(), m2 = String(nextDt.getUTCMonth() + 1).padStart(2, "0"), d2 = String(nextDt.getUTCDate()).padStart(2, "0");
 
       $("loadDateBtn").disabled = true;
-      $("presetDesc").textContent = "Fetching NOAA/IEM tornado records for " + mm + "/" + dd + "/" + yyyy + "...";
+      $("presetDesc").textContent = "Fetching official NOAA/SPC tornado tracks for " + mm + "/" + dd + "/" + yyyy + "...";
       try {
         const host = ["mesonet", "agron", "iastate", "edu"].join(".");
-        const path = "/cgi-bin/request/gis/lsr.py";
-        const query = "?sts=" + yyyy + "-" + mm + "-" + dd + "T12:00Z&ets=" + y2 + "-" + m2 + "-" + d2 + "T12:00Z&type=T&justcsv=1";
+        const path = "/cgi-bin/request/gis/torn.py";
+        const query = "?sts=" + yyyy + "-" + mm + "-" + dd + "T12:00Z&ets=" + y2 + "-" + m2 + "-" + d2 + "T12:00Z&fmt=csv";
         const rApi = await fetch("https://" + host + path + query);
+        if (!rApi.ok) throw new Error("HTTP " + rApi.status);
         const csvText = await rApi.text();
-        const lines = csvText.trim().split("\n").slice(1);
+        const rows = csvText.trim().split("\n");
+        const header = rows[0].split(",").map(h => h.trim().toUpperCase());
+        const magIdx = header.indexOf("MAG");
         const dayCounts = new Array(6).fill(0);
-        let ratedTotal = 0;
-        lines.forEach(line => {
-          const match = line.match(/\bE?F([0-5])\b/i);
-          if (match) { dayCounts[+match[1]]++; ratedTotal++; }
-        });
+        let ratedTotal = 0, unratedCount = 0;
+
+        for (let r = 1; r < rows.length; r++) {
+          if (!rows[r].trim()) continue;
+          const cols = rows[r].split(",");
+          const mag = magIdx >= 0 ? parseInt(cols[magIdx], 10) : NaN;
+          if (mag >= 0 && mag <= 5) {
+            dayCounts[mag]++;
+            ratedTotal++;
+          } else {
+            unratedCount++;
+          }
+        }
+
         if (ratedTotal === 0) {
-          $("presetDesc").textContent = "No rated tornado reports found in IEM for " + mm + "/" + dd + "/" + yyyy + " (" + lines.length + " unrated reports). Try a major outbreak date like 04/27/2011 or 05/03/1999.";
+          $("presetDesc").textContent = "No rated tornadoes found in official SPC tracks for " + mm + "/" + dd + "/" + yyyy + (unratedCount ? " (" + unratedCount + " EFU unrated)." : ".");
         } else {
           const pcts = dayCounts.map(c => (c / ratedTotal) * 100);
-          const summary = dayCounts.map((c, i) => c > 0 ? c + " EF" + i : "").filter(Boolean).join(", ");
-          setWheelWeights(pcts, "Custom Date (" + mm + "/" + dd + "/" + yyyy + ")", mm + "/" + dd + "/" + yyyy + ": " + ratedTotal + " rated reports (" + summary + ").");
+          const summary = dayCounts.map((c, i) => c > 0 ? c + " F/EF" + i : "").filter(Boolean).join(", ");
+          const extra = unratedCount > 0 ? " + " + unratedCount + " EFU excluded" : "";
+          setWheelWeights(pcts, "Custom Date (" + mm + "/" + dd + "/" + yyyy + ")", mm + "/" + dd + "/" + yyyy + ": " + ratedTotal + " rated tornadoes (" + summary + extra + ").");
         }
       } catch (err) {
-        $("presetDesc").textContent = "Could not reach tornado archive API for " + mm + "/" + dd + "/" + yyyy + ". Check connection and try again.";
+        $("presetDesc").textContent = "Could not load archive data for " + mm + "/" + dd + "/" + yyyy + " (try again or pick a preset above).";
       } finally {
         $("loadDateBtn").disabled = false;
       }
