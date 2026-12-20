@@ -422,3 +422,12 @@
     $("stopBtn").onclick = () => end("Stopped.");
     $("muteBtn").onclick = e => { mute = !mute; e.target.textContent = mute ? "Sound: OFF" : "Sound: ON"; };
     $("resetBtn").onclick = () => { if (!spin && !auto) { cnt.fill(0); tot = 0; lastHit = null; $("banner").textContent = 'Click "Spin Wheel" to start'; $("status").textContent = ""; render(); } };
+    $("resetBtn").onclick = () => { if (!spin && !auto) { cnt.fill(0); tot = 0; lastHit = null; $("banner").textContent = 'Click "Spin Wheel" to start'; $("status").textContent = ""; render(); } };
+    $("resetCustomBtn").onclick = () => { if (!spin && !auto) clearSavedCustomizations(); };
+
+    loadColors();
+    $("presetDesc").textContent = PRESETS.hist.desc;
+    draw(0); render(); loadSavedAudio();
+  </script>
+</body>
+</html>
