@@ -6,9 +6,34 @@
   <title>Historical U.S. Tornado Wheel (1950–2026)</title>
   <style>
     * { box-sizing: border-box; }
-    body { margin: 0; font-family: system-ui, sans-serif; background: #0f172a; color: #f8fafc; display: flex; justify-content: center; padding: 20px 12px; }
-    .wrap { max-width: 960px; width: 100%; display: grid; grid-template-columns: 1fr 1.15fr; gap: 20px; }
-    @media (max-width: 800px) { .wrap { grid-template-columns: 1fr; } }
+    body { margin: 0; font-family: system-ui, sans-serif; background: #0f172a; color: #f8fafc; display: flex; justify-content: center; padding: 20px 12px; overflow-x: hidden; }
+    #flashOverlay { position: fixed; inset: 0; pointer-events: none; opacity: 0; z-index: 999; transition: opacity 0.45s ease-out; }
+    @keyframes shakeF4 {
+      0%, 100% { transform: translate(0, 0) rotate(0deg); }
+      20% { transform: translate(-8px, 6px) rotate(-0.8deg); }
+      40% { transform: translate(8px, -6px) rotate(0.8deg); }
+      60% { transform: translate(-6px, -4px) rotate(-0.5deg); }
+      80% { transform: translate(6px, 4px) rotate(0.5deg); }
+    }
+    @keyframes shakeF5 {
+      0%, 100% { transform: translate(0, 0) rotate(0deg) scale(1); }
+      6%  { transform: translate(-24px, 18px) rotate(-2.6deg) scale(1.02); }
+      14% { transform: translate(26px, -20px) rotate(2.8deg) scale(1.02); }
+      22% { transform: translate(-22px, -16px) rotate(-2.4deg) scale(1.015); }
+      30% { transform: translate(24px, 18px) rotate(2.5deg) scale(1.015); }
+      38% { transform: translate(-20px, 14px) rotate(-2.1deg) scale(1.01); }
+      46% { transform: translate(20px, -15px) rotate(2.1deg) scale(1.01); }
+      54% { transform: translate(-16px, -12px) rotate(-1.6deg); }
+      62% { transform: translate(16px, 12px) rotate(1.6deg); }
+      70% { transform: translate(-12px, 9px) rotate(-1.1deg); }
+      78% { transform: translate(12px, -9px) rotate(1.1deg); }
+      86% { transform: translate(-7px, 5px) rotate(-0.6deg); }
+      94% { transform: translate(6px, -4px) rotate(0.5deg); }
+    }
+    .shake-4 { animation: shakeF4 0.55s ease-in-out; }
+    .shake-5 { animation: shakeF5 1.25s cubic-bezier(.36,.07,.19,.97); }
+    .wrap { max-width: 980px; width: 100%; display: grid; grid-template-columns: 1fr 1.18fr; gap: 20px; }
+    @media (max-width: 820px) { .wrap { grid-template-columns: 1fr; } }
     .card { background: #1e293b; border: 1px solid #334155; border-radius: 14px; padding: 18px; }
     h1 { font-size: 1.25rem; margin: 0 0 4px; }
     .sub { color: #94a3b8; font-size: 0.85rem; margin: 0 0 14px; }
@@ -21,8 +46,8 @@
     button:disabled { opacity: 0.45; cursor: not-allowed; }
     .blue { background: #2563eb; border-color: #3b82f6; }
     .red { background: #dc2626; border-color: #ef4444; }
-    .box { background: #0f172a; border: 1px solid #334155; border-radius: 10px; padding: 12px; }
-    .banner { text-align: center; font-weight: 700; font-size: 1.05rem; margin-bottom: 12px; min-height: 46px; display: flex; align-items: center; justify-content: center; }
+    .box { background: #0f172a; border: 1px solid #334155; border-radius: 10px; padding: 12px; margin-top: 10px; }
+    .banner { text-align: center; font-weight: 700; font-size: 1.05rem; margin: 0 0 12px; min-height: 46px; display: flex; align-items: center; justify-content: center; }
     .badge { display: inline-block; padding: 2px 9px; border-radius: 99px; font-weight: 700; font-size: 0.8rem; }
     table { width: 100%; border-collapse: collapse; font-size: 0.85rem; }
     th, td { text-align: left; padding: 7px 5px; border-bottom: 1px solid #334155; vertical-align: middle; }
@@ -33,16 +58,36 @@
   </style>
 </head>
 <body>
-  <div class="wrap">
+  <div id="flashOverlay"></div>
+  <div class="wrap" id="appWrap">
     <div class="card">
       <h1>Historical U.S. Tornado Wheel</h1>
-      <p class="sub">1950–2026 NOAA/SPC weights · Custom Colors &amp; Audio</p>
+      <p class="sub" id="modeSubtitle">Mode: 1950–2026 Historical Baseline (All U.S.)</p>
       <div class="wheel-box"><div class="ptr"></div><canvas id="wheel" width="460" height="460"></canvas></div>
       <div class="box banner" id="banner">Click "Spin Wheel" to start</div>
       <div class="row">
         <button class="blue" id="spinBtn">Spin Wheel</button>
         <button id="muteBtn">Sound: ON</button>
         <button id="resetBtn">Reset Stats</button>
+      </div>
+      <div class="box">
+        <div style="font-size:0.82rem;color:#94a3b8;margin-bottom:6px;">Outbreak Presets &amp; Peak Single-Day Shares</div>
+        <select id="presetSelect" style="width:100%;">
+          <option value="hist">1950–2026 Historical Baseline (All U.S.)</option>
+          <option value="ef0">F0 / EF0 — 95.8% (Jun 16, 1992)</option>
+          <option value="ef1">F1 / EF1 — 71.4% (Apr 26, 1991)</option>
+          <option value="ef2">F2 / EF2 — 55.6% (May 29, 1953)</option>
+          <option value="ef3">F3 / EF3 — 33.3% (Jun 8, 1953)</option>
+          <option value="ef4">F4 / EF4 — 32.7% (Apr 11, 1965)</option>
+          <option value="ef5">F5 / EF5 — 20.0% (Jun 27, 1953)</option>
+          <option value="jun20">Enderlin EF5 Day — 5.56% EF5 (Jun 20, 2025)</option>
+        </select>
+        <div style="font-size:0.82rem;color:#94a3b8;margin:10px 0 6px;">Or Load Any Custom Date (MM/DD/YYYY)</div>
+        <div class="row" style="justify-content:flex-start;margin:0;">
+          <input type="text" id="customDateInput" placeholder="04/27/2011" maxlength="10" style="width:125px;" />
+          <button class="blue" id="loadDateBtn">Load Date</button>
+        </div>
+        <div id="presetDesc" style="font-size:0.78rem;color:#94a3b8;margin-top:6px;"></div>
       </div>
       <div class="box">
         <div style="font-size:0.82rem;color:#94a3b8;margin-bottom:6px;">Fast Auto-Spin Until Target (~5s)</div>
@@ -60,16 +105,30 @@
       </div>
     </div>
     <div class="card">
-      <h1>Customize &amp; Simulation Results</h1>
-      <p class="sub">Total Spins: <strong id="total" style="color:#fff;">0</strong> · Click a color swatch or upload audio</p>
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+        <h1 style="margin:0;">Customize &amp; Results</h1>
+        <button class="mini" id="resetCustomBtn" title="Restore original colors and sounds">Reset Defaults</button>
+      </div>
+      <p class="sub" style="margin-top:4px;">Total Spins: <strong id="total" style="color:#fff;">0</strong> · Colors &amp; audio auto-save</p>
       <table>
-        <thead><tr><th>Rating</th><th>Color</th><th class="num">Hist %</th><th class="num">Hits</th><th class="num">Sim %</th><th>Audio</th></tr></thead>
+        <thead><tr><th>Rating</th><th>Color</th><th class="num">Odds %</th><th class="num">Hits</th><th class="num">Sim %</th><th>Audio</th></tr></thead>
         <tbody id="tbody"></tbody>
       </table>
     </div>
   </div>
   <script>
-    const R = [
+    const PRESETS = {
+      hist:  { title: "1950–2026 Historical Baseline (All U.S.)", desc: "Official 76-year U.S. tornado rating distribution (~73,800+ rated tornadoes).", weights: [46.0, 34.6, 14.5, 3.8, 0.9, 0.08] },
+      ef0:   { title: "F0 / EF0 — 95.8% (Jun 16, 1992)", desc: "June 16, 1992 outbreak: 69 F0, 2 F1, 1 F2 (72 tornadoes total).", weights: [95.83, 2.78, 1.39, 0, 0, 0] },
+      ef1:   { title: "F1 / EF1 — 71.4% (Apr 26, 1991)", desc: "April 26, 1991 outbreak: 10 F0, 35 F1, 3 F2, 1 F5 (49 tornadoes total).", weights: [20.41, 71.43, 6.12, 0, 0, 2.04] },
+      ef2:   { title: "F2 / EF2 — 55.6% (May 29, 1953)", desc: "May 29, 1953 outbreak: 3 F1, 5 F2, 1 F5 (9 tornadoes total).", weights: [0, 33.33, 55.56, 0, 0, 11.11] },
+      ef3:   { title: "F3 / EF3 — 33.3% (Jun 8, 1953)", desc: "June 8, 1953 (Flint–Beecher day): 1 F0, 2 F1, 2 F2, 4 F3, 2 F4, 1 F5 (12 tornadoes).", weights: [8.33, 16.67, 16.67, 33.33, 16.67, 8.33] },
+      ef4:   { title: "F4 / EF4 — 32.7% (Apr 11, 1965)", desc: "April 11, 1965 (Palm Sunday): 1 F0, 15 F1, 15 F2, 6 F3, 18 F4 (55 tornadoes).", weights: [1.82, 27.27, 27.27, 10.91, 32.73, 0] },
+      ef5:   { title: "F5 / EF5 — 20.0% (Jun 27, 1953)", desc: "June 27, 1953 (Adair, IA day): 2 F1, 2 F2, 1 F5 (5 tornadoes total).", weights: [0, 40.0, 40.0, 0, 0, 20.0] },
+      jun20: { title: "Enderlin EF5 Day — 5.56% EF5 (Jun 20, 2025)", desc: "June 20, 2025 ND outbreak: 5 EF0, 7 EF1, 4 EF2, 1 EF3, 1 EF5 (18 rated; 5 EFU excluded).", weights: [27.78, 38.89, 22.22, 5.56, 0, 5.56] }
+    };
+
+    const DEFAULTS = [
       { l: "F0 / EF0", w: 46.0, c: "#60a5fa", t: "#0f172a" },
       { l: "F1 / EF1", w: 34.6, c: "#1d4ed8", t: "#ffffff" },
       { l: "F2 / EF2", w: 14.5, c: "#facc15", t: "#0f172a" },
@@ -77,48 +136,135 @@
       { l: "F4 / EF4", w: 0.9,  c: "#dc2626", t: "#ffffff" },
       { l: "F5 / EF5", w: 0.08, c: "#9333ea", t: "#ffffff" }
     ];
-    const W = R.reduce((a, b) => a + b.w, 0);
+    const R = DEFAULTS.map(d => ({ ...d }));
+    let W = R.reduce((a, b) => a + b.w, 0);
     const cnt = new Array(6).fill(0);
     const customAudio = new Array(6).fill(null);
     let tot = 0, ang = 0, spin = false, auto = false, mute = false, lastSnd = 0, lastHit = null, actx = null;
     const $ = id => document.getElementById(id);
 
+    function setWheelWeights(weights, title, desc) {
+      weights.forEach((val, i) => { R[i].w = +val.toFixed(2); });
+      W = R.reduce((a, b) => a + b.w, 0);
+      $("modeSubtitle").textContent = "Mode: " + title;
+      $("presetDesc").textContent = desc;
+      cnt.fill(0); tot = 0; lastHit = null;
+      $("banner").textContent = 'Click "Spin Wheel" to start';
+      $("status").textContent = "";
+      draw(ang); render();
+    }
+
+    function applyPreset(key) {
+      if (spin || auto) return;
+      const p = PRESETS[key] || PRESETS.hist;
+      setWheelWeights(p.weights, p.title, p.desc);
+    }
+
+    async function loadCustomDate() {
+      if (spin || auto) return;
+      const raw = $("customDateInput").value.trim();
+      const m = raw.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+      if (!m) { $("presetDesc").textContent = "Enter a valid date in MM/DD/YYYY format (e.g., 04/27/2011)."; return; }
+      const mm = m[1].padStart(2, "0"), dd = m[2].padStart(2, "0"), yyyy = m[3];
+      const dt = new Date(yyyy + "-" + mm + "-" + dd + "T12:00:00Z");
+      if (isNaN(dt.getTime()) || +yyyy < 1950) { $("presetDesc").textContent = "Date must be between 01/01/1950 and today."; return; }
+      const nextDt = new Date(dt.getTime() + 86400000);
+      const y2 = nextDt.getUTCFullYear(), m2 = String(nextDt.getUTCMonth() + 1).padStart(2, "0"), d2 = String(nextDt.getUTCDate()).padStart(2, "0");
+
+      $("loadDateBtn").disabled = true;
+      $("presetDesc").textContent = "Fetching NOAA/IEM tornado records for " + mm + "/" + dd + "/" + yyyy + "...";
+      try {
+        const host = ["mesonet", "agron", "iastate", "edu"].join(".");
+        const path = "/cgi-bin/request/gis/lsr.py";
+        const query = "?sts=" + yyyy + "-" + mm + "-" + dd + "T12:00Z&ets=" + y2 + "-" + m2 + "-" + d2 + "T12:00Z&type=T&justcsv=1";
+        const rApi = await fetch("https://" + host + path + query);
+        const csvText = await rApi.text();
+        const lines = csvText.trim().split("\n").slice(1);
+        const dayCounts = new Array(6).fill(0);
+        let ratedTotal = 0;
+        lines.forEach(line => {
+          const match = line.match(/\bE?F([0-5])\b/i);
+          if (match) { dayCounts[+match[1]]++; ratedTotal++; }
+        });
+        if (ratedTotal === 0) {
+          $("presetDesc").textContent = "No rated tornado reports found in IEM for " + mm + "/" + dd + "/" + yyyy + " (" + lines.length + " unrated reports). Try a major outbreak date like 04/27/2011 or 05/03/1999.";
+        } else {
+          const pcts = dayCounts.map(c => (c / ratedTotal) * 100);
+          const summary = dayCounts.map((c, i) => c > 0 ? c + " EF" + i : "").filter(Boolean).join(", ");
+          setWheelWeights(pcts, "Custom Date (" + mm + "/" + dd + "/" + yyyy + ")", mm + "/" + dd + "/" + yyyy + ": " + ratedTotal + " rated reports (" + summary + ").");
+        }
+      } catch (err) {
+        $("presetDesc").textContent = "Could not reach tornado archive API for " + mm + "/" + dd + "/" + yyyy + ". Check connection and try again.";
+      } finally {
+        $("loadDateBtn").disabled = false;
+      }
+    }
+    function saveColors() { try { localStorage.setItem("tornadoWheelColors", JSON.stringify(R.map(r => r.c))); } catch (e) {} }
+    function loadColors() {
+      try {
+        const saved = JSON.parse(localStorage.getItem("tornadoWheelColors") || "null");
+        if (Array.isArray(saved) && saved.length === 6) {
+          saved.forEach((hex, i) => { if (typeof hex === "string" && hex.startsWith("#")) { R[i].c = hex; R[i].t = getTextColor(hex); } });
+        }
+      } catch (e) {}
+    }
+    function openDB() {
+      return new Promise((resolve, reject) => {
+        const req = indexedDB.open("TornadoWheelDB", 1);
+        req.onupgradeneeded = () => req.result.createObjectStore("sounds");
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => reject(req.error);
+      });
+    }
+    async function saveAudioBlob(i, blob) { try { const db = await openDB(); db.transaction("sounds", "readwrite").objectStore("sounds").put(blob, "slot_" + i); } catch (e) {} }
+    async function loadSavedAudio() {
+      try {
+        const db = await openDB();
+        const store = db.transaction("sounds", "readonly").objectStore("sounds");
+        for (let i = 0; i < 6; i++) {
+          const req = store.get("slot_" + i);
+          req.onsuccess = () => { if (req.result) { customAudio[i] = new Audio(URL.createObjectURL(req.result)); render(lastHit); } };
+        }
+      } catch (e) {}
+    }
+    async function clearSavedCustomizations() {
+      try { localStorage.removeItem("tornadoWheelColors"); } catch (e) {}
+      try { const db = await openDB(); db.transaction("sounds", "readwrite").objectStore("sounds").clear(); } catch (e) {}
+      DEFAULTS.forEach((d, i) => { R[i].c = d.c; R[i].t = d.t; customAudio[i] = null; });
+      draw(ang); render(lastHit);
+    }
+
+    function triggerFX(i) {
+      const ov = $("flashOverlay");
+      ov.style.transition = "none"; ov.style.backgroundColor = R[i].c;
+      ov.style.opacity = i === 5 ? "0.78" : (i === 4 ? "0.55" : "0.35");
+      requestAnimationFrame(() => requestAnimationFrame(() => {
+        ov.style.transition = i === 5 ? "opacity 1.1s ease-out" : "opacity 0.45s ease-out";
+        ov.style.opacity = "0";
+      }));
+      if (i >= 4) {
+        const wrap = $("appWrap");
+        wrap.classList.remove("shake-4", "shake-5"); void wrap.offsetWidth;
+        wrap.classList.add(i === 5 ? "shake-5" : "shake-4");
+      }
+    }
     function getTextColor(hex) {
       const r = parseInt(hex.slice(1, 3), 16), g = parseInt(hex.slice(3, 5), 16), b = parseInt(hex.slice(5, 7), 16);
       return (r * 0.299 + g * 0.587 + b * 0.114) > 150 ? "#0f172a" : "#ffffff";
     }
-
-    function changeColor(i, hex) {
-      R[i].c = hex;
-      R[i].t = getTextColor(hex);
-      draw(ang);
-      render(lastHit);
-    }
-
-    function audio() {
-      if (!actx) actx = new (window.AudioContext || window.webkitAudioContext)();
-      if (actx.state === "suspended") actx.resume();
-      return actx;
-    }
-
+    function changeColor(i, hex) { R[i].c = hex; R[i].t = getTextColor(hex); saveColors(); draw(ang); render(lastHit); }
+    function audio() { if (!actx) actx = new (window.AudioContext || window.webkitAudioContext)(); if (actx.state === "suspended") actx.resume(); return actx; }
     function beep(i, force = false) {
       if (mute || (!force && performance.now() - lastSnd < 45)) return;
       lastSnd = performance.now();
-      if (customAudio[i]) {
-        const clone = customAudio[i].cloneNode();
-        clone.play().catch(() => {});
-        return;
-      }
-      const c = audio(), t = c.currentTime, g = c.createGain();
-      g.connect(c.destination);
+      if (customAudio[i]) { customAudio[i].cloneNode().play().catch(() => {}); return; }
+      const c = audio(), t = c.currentTime, g = c.createGain(); g.connect(c.destination);
       if (i <= 3) {
-        const o = c.createOscillator(); o.type = "sine";
-        o.frequency.setValueAtTime([1175, 880, 659, 494][i], t);
+        const o = c.createOscillator(); o.type = "sine"; o.frequency.setValueAtTime([1175, 880, 659, 494][i], t);
         g.gain.setValueAtTime(0.28, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.45);
         o.connect(g); o.start(t); o.stop(t + 0.46);
       } else if (i === 4) {
-        const o = c.createOscillator(); o.type = "triangle";
-        o.frequency.setValueAtTime(150, t); o.frequency.exponentialRampToValueAtTime(42, t + 0.55);
+        const o = c.createOscillator(); o.type = "triangle"; o.frequency.setValueAtTime(150, t); o.frequency.exponentialRampToValueAtTime(42, t + 0.55);
         g.gain.setValueAtTime(0.65, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.6);
         o.connect(g); o.start(t); o.stop(t + 0.62);
       } else {
@@ -132,10 +278,10 @@
 
     const cv = $("wheel"), cx = cv.getContext("2d");
     function draw(rot) {
-      const m = cv.width / 2, rad = m - 8;
-      cx.clearRect(0, 0, cv.width, cv.height);
+      const m = cv.width / 2, rad = m - 8; cx.clearRect(0, 0, cv.width, cv.height);
       let s = rot - Math.PI / 2;
       R.forEach(r => {
+        if (r.w <= 0) return;
         const a = (r.w / W) * Math.PI * 2;
         cx.beginPath(); cx.moveTo(m, m); cx.arc(m, m, rad, s, s + a); cx.closePath();
         cx.fillStyle = r.c; cx.fill(); cx.lineWidth = 1.5; cx.strokeStyle = "#0f172a"; cx.stroke();
@@ -147,28 +293,14 @@
         s += a;
       });
     }
-
-    function pick() {
-      let x = Math.random() * W;
-      for (let i = 0; i < R.length; i++) { if (x < R[i].w) return i; x -= R[i].w; }
-      return 0;
-    }
-
-    function targetAng(i) {
-      let a = 0;
-      for (let k = 0; k < i; k++) a += R[k].w;
-      return (1 - (a + R[i].w * (0.2 + Math.random() * 0.6)) / W) * Math.PI * 2;
-    }
-
+    function pick() { let x = Math.random() * W; for (let i = 0; i < R.length; i++) { if (R[i].w > 0 && x < R[i].w) return i; x -= R[i].w; } return R.findIndex(r => r.w > 0); }
+    function targetAng(i) { let a = 0; for (let k = 0; k < i; k++) a += R[k].w; return (1 - (a + R[i].w * (0.2 + Math.random() * 0.6)) / W) * Math.PI * 2; }
     function uploadSound(i) {
-      const inp = document.createElement("input");
-      inp.type = "file"; inp.accept = "audio/*";
+      const inp = document.createElement("input"); inp.type = "file"; inp.accept = "audio/*";
       inp.onchange = e => {
-        const file = e.target.files[0];
-        if (!file) return;
+        const file = e.target.files[0]; if (!file) return;
         customAudio[i] = new Audio(URL.createObjectURL(file));
-        beep(i, true);
-        render(lastHit);
+        saveAudioBlob(i, file); beep(i, true); triggerFX(i); render(lastHit);
       };
       inp.click();
     }
@@ -176,19 +308,32 @@
     function render(last = null) {
       lastHit = last;
       $("total").textContent = tot.toLocaleString();
-      $("tbody").innerHTML = R.map((r, i) => `<tr>
-        <td><span class="badge" style="background:${r.c};color:${r.t}">${r.l}</span></td>
-        <td><input type="color" value="${r.c}" onchange="changeColor(${i}, this.value)" title="Pick color" /></td>
-        <td class="num">${r.w}%</td>
-        <td class="num">${cnt[i].toLocaleString()}</td>
-        <td class="num">${tot ? ((cnt[i]/tot)*100).toFixed(2) : "0.00"}%</td>
-        <td>
-          <button class="mini" onclick="beep(${i}, true)">Play</button>
-          <button class="mini" onclick="uploadSound(${i})">${customAudio[i] ? "Custom ✓" : "Upload"}</button>
-        </td>
-      </tr>`).join("");
+      const tbody = $("tbody");
+      tbody.innerHTML = "";
+      R.forEach((r, i) => {
+        const tr = document.createElement("tr");
+        tr.innerHTML = `<td><span class="badge" style="background:${r.c};color:${r.t}">${r.l}</span></td>
+          <td><input type="color" value="${r.c}" title="Pick color" /></td>
+          <td class="num">${r.w}%</td>
+          <td class="num">${cnt[i].toLocaleString()}</td>
+          <td class="num">${tot ? ((cnt[i]/tot)*100).toFixed(2) : "0.00"}%</td>
+          <td></td>`;
+        tr.querySelector("input").onchange = e => changeColor(i, e.target.value);
+        const btnCell = tr.lastElementChild;
+        const playBtn = document.createElement("button"); playBtn.className = "mini"; playBtn.textContent = "Play";
+        playBtn.onclick = () => { beep(i, true); triggerFX(i); };
+        const upBtn = document.createElement("button"); upBtn.className = "mini"; upBtn.style.marginLeft = "4px";
+        upBtn.textContent = customAudio[i] ? "Custom ✓" : "Upload";
+        upBtn.onclick = () => uploadSound(i);
+        btnCell.append(playBtn, upBtn);
+        tbody.appendChild(tr);
+      });
       if (last !== null) $("banner").innerHTML = `Landed on: <span class="badge" style="background:${R[last].c};color:${R[last].t};margin-left:8px;">${R[last].l}</span>`;
     }
+
+    $("presetSelect").onchange = e => applyPreset(e.target.value);
+    $("loadDateBtn").onclick = loadCustomDate;
+    $("customDateInput").onkeydown = e => { if (e.key === "Enter") loadCustomDate(); };
 
     $("spinBtn").onclick = () => {
       if (spin || auto) return; audio(); spin = true;
@@ -197,7 +342,7 @@
         const p = Math.min((now - t0) / 2200, 1);
         ang = s0 + (e0 - s0) * (1 - Math.pow(1 - p, 4)); draw(ang);
         if (p < 1) requestAnimationFrame(go);
-        else { spin = false; cnt[ch]++; tot++; beep(ch, true); render(ch); }
+        else { spin = false; cnt[ch]++; tot++; beep(ch, true); triggerFX(ch); render(ch); }
       };
       requestAnimationFrame(go);
     };
@@ -205,14 +350,15 @@
     $("autoBtn").onclick = () => {
       if (spin || auto) return; audio();
       const idx = +$("goalIdx").value, goal = Math.max(1, +$("goalNum").value || 1);
+      if (R[idx].w <= 0) { $("status").textContent = `0% chance for ${R[idx].l} in this date/preset!`; return; }
       auto = true; $("autoBtn").disabled = $("spinBtn").disabled = true; $("stopBtn").disabled = false;
       let hits = 0; const batch = Math.max(1, Math.ceil((goal / (R[idx].w / W)) / 280)), t0 = performance.now();
       const step = () => {
         if (!auto) return; let last = 0;
         for (let i = 0; i < batch; i++) { last = pick(); cnt[last]++; tot++; if (last === idx && ++hits >= goal) break; }
         ang = targetAng(last); draw(ang); render(last);
-        if (hits >= goal) { beep(idx, true); end(`Done! ${hits.toLocaleString()} ${R[idx].l} hits in ${((performance.now()-t0)/1000).toFixed(2)}s.`); }
-        else { if (last >= 4) beep(last); $("status").textContent = `${hits.toLocaleString()} / ${goal.toLocaleString()} ${R[idx].l} hits...`; requestAnimationFrame(step); }
+        if (hits >= goal) { beep(idx, true); triggerFX(idx); end(`Done! ${hits.toLocaleString()} ${R[idx].l} hits in ${((performance.now()-t0)/1000).toFixed(2)}s.`); }
+        else { if (last >= 4) { beep(last); triggerFX(last); } $("status").textContent = `${hits.toLocaleString()} / ${goal.toLocaleString()} ${R[idx].l} hits...`; requestAnimationFrame(step); }
       };
       requestAnimationFrame(step);
     };
@@ -221,7 +367,11 @@
     $("stopBtn").onclick = () => end("Stopped.");
     $("muteBtn").onclick = e => { mute = !mute; e.target.textContent = mute ? "Sound: OFF" : "Sound: ON"; };
     $("resetBtn").onclick = () => { if (!spin && !auto) { cnt.fill(0); tot = 0; lastHit = null; $("banner").textContent = 'Click "Spin Wheel" to start'; $("status").textContent = ""; render(); } };
-    draw(0); render();
+    $("resetCustomBtn").onclick = () => { if (!spin && !auto) clearSavedCustomizations(); };
+
+    loadColors();
+    $("presetDesc").textContent = PRESETS.hist.desc;
+    draw(0); render(); loadSavedAudio();
   </script>
 </body>
 </html>
