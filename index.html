@@ -132,7 +132,6 @@
       </table>
     </div>
   </div>
-
   <script>
     const PRESETS = {
       hist:  { title: "1950–2026 Historical Baseline (All U.S.)", desc: "Official 76-year U.S. tornado rating distribution (~73,800+ rated tornadoes).", weights: [46.0, 34.6, 14.5, 3.8, 0.9, 0.08] },
@@ -241,7 +240,6 @@
         $("loadDateBtn").disabled = false;
       }
     }
-
     function saveColors() { try { localStorage.setItem("tornadoWheelColors", JSON.stringify(R.map(r => r.c))); } catch (e) {} }
     function loadColors() {
       try {
@@ -253,18 +251,18 @@
     }
     function openDB() {
       return new Promise((resolve, reject) => {
-        const req = indexedDB.open("TornadoWheelDB", 1);
-        req.onupgradeneeded = () => req.result.createObjectStore("sounds");
+        const req = indexedDB.open("TornadoWheelDB", 2);
+        req.onupgradeneeded = () => { if (!req.result.objectStoreNames.contains("sounds")) req.result.createObjectStore("sounds"); };
         req.onsuccess = () => resolve(req.result);
         req.onerror = () => reject(req.error);
       });
     }
-    async function saveAudioBlob(i, blob) { try { const db = await openDB(); db.transaction("sounds", "readwrite").objectStore("sounds").put(blob, "slot_" + i); } catch (e) {} }
-    function makeAudioFromFile(blob) {
-      const a = new Audio();
-      a.preload = "auto";
-      a.src = URL.createObjectURL(blob);
-      return a;
+    async function saveAudioBytes(i, arrayBuf) {
+      try { const db = await openDB(); db.transaction("sounds", "readwrite").objectStore("sounds").put(arrayBuf, "slot_" + i); } catch (e) {}
+    }
+    async function decodeBytes(i, arrayBuf) {
+      const c = audio();
+      customAudio[i] = await c.decodeAudioData(arrayBuf.slice(0));
     }
     async function loadSavedAudio() {
       try {
@@ -272,7 +270,9 @@
         const store = db.transaction("sounds", "readonly").objectStore("sounds");
         for (let i = 0; i < 6; i++) {
           const req = store.get("slot_" + i);
-          req.onsuccess = () => { if (req.result) { customAudio[i] = makeAudioFromFile(req.result); render(lastHit); } };
+          req.onsuccess = async () => {
+            if (req.result) { try { await decodeBytes(i, req.result); render(lastHit); } catch (e) {} }
+          };
         }
       } catch (e) {}
     }
@@ -305,15 +305,15 @@
     function beep(i, force = false) {
       if (mute || (!force && performance.now() - lastSnd < 45)) return;
       lastSnd = performance.now();
+      const c = audio();
       if (customAudio[i]) {
-        try {
-          customAudio[i].pause();
-          customAudio[i].currentTime = 0;
-          customAudio[i].play().catch(() => {});
-        } catch (e) {}
+        const src = c.createBufferSource();
+        src.buffer = customAudio[i];
+        src.connect(c.destination);
+        src.start(0);
         return;
       }
-      const c = audio(), t = c.currentTime, g = c.createGain(); g.connect(c.destination);
+      const t = c.currentTime, g = c.createGain(); g.connect(c.destination);
       if (i <= 3) {
         const o = c.createOscillator(); o.type = "sine"; o.frequency.setValueAtTime([1175, 880, 659, 494][i], t);
         g.gain.setValueAtTime(0.28, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.45);
@@ -352,10 +352,16 @@
     function targetAng(i) { let a = 0; for (let k = 0; k < i; k++) a += R[k].w; return (1 - (a + R[i].w * (0.2 + Math.random() * 0.6)) / W) * Math.PI * 2; }
     function uploadSound(i) {
       const inp = document.createElement("input"); inp.type = "file"; inp.accept = "audio/*";
-      inp.onchange = e => {
+      inp.onchange = async e => {
         const file = e.target.files[0]; if (!file) return;
-        customAudio[i] = makeAudioFromFile(file);
-        saveAudioBlob(i, file); beep(i, true); triggerFX(i); render(lastHit);
+        try {
+          const buf = await file.arrayBuffer();
+          await decodeBytes(i, buf);
+          await saveAudioBytes(i, buf);
+          beep(i, true); triggerFX(i); render(lastHit);
+        } catch (err) {
+          alert("Could not decode this audio file. Try an MP3, WAV, or M4A file.");
+        }
       };
       inp.click();
     }
@@ -389,7 +395,6 @@
     $("presetSelect").onchange = e => applyPreset(e.target.value);
     $("loadDateBtn").onclick = loadCustomDate;
     $("customDateInput").onkeydown = e => { if (e.key === "Enter") loadCustomDate(); };
-
     $("spinBtn").onclick = () => {
       if (spin || auto) return; audio(); spin = true;
       const ch = pick(), s0 = ang % (Math.PI * 2), e0 = Math.PI * 12 + targetAng(ch), t0 = performance.now();
@@ -401,7 +406,6 @@
       };
       requestAnimationFrame(go);
     };
-
     $("autoBtn").onclick = () => {
       if (spin || auto) return; audio();
       const idx = +$("goalIdx").value, goal = Math.max(1, +$("goalNum").value || 1);
@@ -417,17 +421,9 @@
       };
       requestAnimationFrame(step);
     };
-
     function end(m) { auto = false; $("autoBtn").disabled = $("spinBtn").disabled = false; $("stopBtn").disabled = true; $("status").textContent = m; }
     $("stopBtn").onclick = () => end("Stopped.");
-    $("muteBtn").onclick = e => { mute = !mute; e.target.textContent = mute ? "Sound: OFF" : "Sound: ON"; };
-    $("resetBtn").onclick = () => { if (!spin && !auto) { cnt.fill(0); tot = 0; lastHit = null; $("banner").textContent = 'Click "Spin Wheel" to start'; $("status").textContent = ""; render(); } };
-    $("resetBtn").onclick = () => { if (!spin && !auto) { cnt.fill(0); tot = 0; lastHit = null; $("banner").textContent = 'Click "Spin Wheel" to start'; $("status").textContent = ""; render(); } };
-    $("resetCustomBtn").onclick = () => { if (!spin && !auto) clearSavedCustomizations(); };
-
-    loadColors();
-    $("presetDesc").textContent = PRESETS.hist.desc;
-    draw(0); render(); loadSavedAudio();
-  </script>
-</body>
-</html>
+$("muteBtn").onclick = e => { mute = !mute; e.target.textContent = mute ? "Sound: OFF" : "Sound: ON"; };
+$("resetBtn").onclick = () => { if (!spin && !auto) { cnt.fill(0); tot = 0; lastHit = null; $("banner").textContent = 'Click "Spin Wheel" to start'; $("status").textContent = ""; render(); } };
+$("resetCustomBtn").onclick = () => { if (!spin && !auto) clearSavedCustomizations(); };
+loadColors(); $("presetDesc").textContent = PRESETS.hist.desc; draw(0); render(); loadSavedAudio();
